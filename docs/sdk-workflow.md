@@ -82,8 +82,10 @@ The game's CMakeLists must set `XBE_HOST_SOURCES` before calling it (`XbeRecomp.
 `assets/<xbe>`, and a config whose `out` matches `generated/<game_dir>` (`:53`). Configure time also emits
 `<target>_xbe.cpp` holding the XBE's SHA-1 as `kImageSha1` (`:78-80`), so a swapped disc image is detected.
 
-This repository calls `add_xbe_image(Urbz default.xbe game.toml ${GAME_PARTITIONS} game)`
-(`CMakeLists.txt:37`), with `GAME_PARTITIONS` read back out of `config/game.toml`.
+This repository calls `add_xbe_image(Urbz default.xbe ${GAME_CONFIG} ${GAME_PARTITIONS} game)`
+(`CMakeLists.txt:87`). `GAME_CONFIG` is `game.toml` for the USA release and `game-eu.toml` for the
+European one, picked from the SHA-1 of `assets/default.xbe` (or forced with `-DURBZ_REGION=USA|EU`),
+and `GAME_PARTITIONS` is read back out of that config.
 
 ## `config/game.toml`
 
@@ -142,11 +144,12 @@ fields and `fs_base` (`sdk/runtime/cpu/x86_context.h:11-16`). `[[hook]]` callbac
 `CMAKE_CXX_COMPILER=clang++`, `-march=x86-64-v2`, binary dir `out/build/<preset>`, presets
 `debug` / `release` / `relwithdebinfo`, Windows-gated. Zydis, toml++, Dear ImGui and SDL3 are fetched
 by CMake. `build.bat` drives the whole sequence: configure `release`, build `xbe_symbols`, write
-`config/game.toml` if it has no `[symbols]` yet, then build the executable.
+`config/game.toml` (or `config/game-eu.toml` for the European release) if it has no `[symbols]` yet,
+then build the executable.
 
 ## What is never committed
 
 `sdk/templates/game/.gitignore` (adopted here) ignores `/out/`, `/build/`, `/generated/`, `/assets/`,
-`settings.toml`, `/logs/`, `/hdd/`, `/CrashDumps/` and build artefacts. `config/game.toml` **is**
-tracked: it is addresses and names, not game code. This repo additionally ignores `*.iso` and
-`/.toolchain/`.
+`settings.toml`, `/logs/`, `/hdd/`, `/CrashDumps/` and build artefacts. `config/game.toml` and
+`config/game-eu.toml` **are** tracked: they are addresses and names, not game code. This repo
+additionally ignores `*.iso` and `/.toolchain/`.

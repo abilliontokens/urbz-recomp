@@ -6,6 +6,7 @@
 
 #include "common/cheats.h"
 #include "common/hud.h"
+#include "common/language.h"
 
 #include <algorithm>
 #include <atomic>
@@ -606,6 +607,19 @@ void DrawSettings() {
         Note("Draws the reputation, clock, mood and motives as vectors at the output's own "
              "resolution. Off gives the game's original 640x480 HUD back.");
         ImGui::EndTable();
+    }
+    if (language::Available()) {
+        ImGui::SeparatorText("Language");
+        if (BeginRows("##language_rows", label_width)) {
+            Row("Language");
+            // straight to the setting, like the HUD switch: Save writes it to settings.toml
+            int choice = int(language::g_choice < language::kCount ? language::g_choice : 0);
+            if (ImGui::Combo("##language", &choice, language::kNames, int(language::kCount)))
+                language::g_choice = uint32_t(choice);
+            Note("The game picks its language on its own screen at every start. Set one here and "
+                 "that screen is answered for you; the change shows from the next start.");
+            ImGui::EndTable();
+        }
     }
     ImGui::SeparatorText("Cheats");
     const bool city = cheats::InCity();

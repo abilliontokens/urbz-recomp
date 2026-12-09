@@ -2,7 +2,7 @@
 # Package the native Linux build for release. The Windows counterpart is release.bat.
 #
 #   tools: none beyond the build itself; run from the repo root
-#   out:   Urbz-linux-x64.tar.zst
+#   out:   Urbz-linux-x64.tar.zst (Urbz-EU-linux-x64.tar.zst for a European build)
 #
 # The binary needs a shader compiler at run time: the Vulkan backend translates the
 # title's shaders to SPIR-V through glslang (sdk/runtime/gpu/spirv.cpp), so glslang,
@@ -16,7 +16,6 @@ set -euo pipefail
 BUILD="${1:-out/build/linux-release}"
 EXE="Urbz"
 STAGE="out/package/linux"
-TARBALL="$EXE-linux-x64.tar.zst"
 
 [ -x "$BUILD/$EXE" ] || { echo "no $BUILD/$EXE - build first: ./build.sh"; exit 1; }
 
@@ -39,6 +38,22 @@ cmake --preset linux-release -DCMAKE_BUILD_RPATH='$ORIGIN/lib' \
       -DCMAKE_EXE_LINKER_FLAGS=-Wl,--disable-new-dtags >/dev/null
 cmake --build --preset linux-release >/dev/null
 
+# The release the exe was linked for (CMakeLists.txt writes it once the exe is built). A USA build
+# keeps the names the README and every earlier release use; a European one is told apart by -EU.
+REGION="$(cat "$BUILD/urbz_exe_region.txt" 2>/dev/null || true)"
+if [ -z "$REGION" ]; then
+    echo "error: $BUILD/urbz_exe_region.txt was not written by the build" >&2
+    exit 1
+fi
+if [ "$REGION" = "EU" ]; then
+    PKG="$EXE-EU"
+    RELEASE_NAME="European release, En/Fr/De/Es/It/Nl/Sv"
+else
+    PKG="$EXE"
+    RELEASE_NAME="USA"
+fi
+TARBALL="$PKG-linux-x64.tar.zst"
+
 rm -rf "$STAGE"
 mkdir -p "$STAGE/lib" "$STAGE/assets"
 cp "$BUILD/$EXE" "$STAGE/"
@@ -50,14 +65,15 @@ ldd "$BUILD/$EXE" | awk '/=> \//{print $3}' |
 
 cp README.md "$STAGE/"
 [ -f sdk/THIRD_PARTY.txt ] && cp sdk/THIRD_PARTY.txt "$STAGE/"
-cat > "$STAGE/assets/PUT_YOUR_GAME_HERE.txt" <<'EOF'
+cat > "$STAGE/assets/PUT_YOUR_GAME_HERE.txt" <<EOF
 Put your own legally acquired copy of The Urbz: Sims in the City (original Xbox,
-USA) in this folder: either the extracted disc files (including default.xbe) or
-the disc image itself as a .iso. The port ships no game data of its own.
+$RELEASE_NAME) in this folder: either the extracted disc files (including
+default.xbe) or the disc image itself as a .iso. The port ships no game data of
+its own.
 EOF
 
 rm -f "$TARBALL"
-tar --zstd -C "$STAGE/.." -cf "$TARBALL" linux --transform "s,^linux,$EXE-linux-x64,"
+tar --zstd -C "$STAGE/.." -cf "$TARBALL" linux --transform "s,^linux,$PKG-linux-x64,"
 echo "wrote $TARBALL ($(du -h "$TARBALL" | cut -f1))"
 echo "contents:"
 tar --zstd -tf "$TARBALL" | sed 's/^/  /'
@@ -68,7 +84,12 @@ tar --zstd -tf "$TARBALL" | sed 's/^/  /'
 # MSVC/Windows SDK cache). Same name and same flat layout release.bat makes, so
 # the download the README names does not change with the machine it was built on.
 WINEXE="out/build/windows-cross/$EXE.exe"
-if [ -f "$WINEXE" ]; then
+WINREGION="$(cat out/build/windows-cross/urbz_exe_region.txt 2>/dev/null || true)"
+if [ -f "$WINEXE" ] && [ -z "$WINREGION" ]; then
+    echo "skipping $WINEXE: no urbz_exe_region.txt beside it - run cmake --build --preset windows-cross"
+elif [ -f "$WINEXE" ] && [ "$WINREGION" != "$REGION" ]; then
+    echo "skipping $WINEXE: it was built for $WINREGION, this package is $REGION - reconfigure windows-cross"
+elif [ -f "$WINEXE" ]; then
     WINSTAGE="out/package/windows"
     rm -rf "$WINSTAGE"
     mkdir -p "$WINSTAGE/assets"
@@ -86,7 +107,7 @@ already have it: https://aka.ms/vs/17/release/vc_redist.x64.exe
 
 Put your own copy of the game in assets\ - see assets\PUT_YOUR_GAME_HERE.txt.
 EOF
-    rm -f "$EXE.zip"
-    (cd "$WINSTAGE" && 7z a -tzip -bso0 -bsp0 "../../../$EXE.zip" ./* >/dev/null)
-    echo "wrote $EXE.zip ($(du -h "$EXE.zip" | cut -f1))"
+    rm -f "$PKG.zip"
+    (cd "$WINSTAGE" && 7z a -tzip -bso0 -bsp0 "../../../$PKG.zip" ./* >/dev/null)
+    echo "wrote $PKG.zip ($(du -h "$PKG.zip" | cut -f1))"
 fi

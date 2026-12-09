@@ -8,6 +8,7 @@
 #include "common/cheats.h"
 #include "common/hud.h"
 #include "common/input_kbm.h"
+#include "common/language.h"
 #include "common/overlay.h"
 #include "core/input.h"
 #include "core/log.h"
@@ -167,8 +168,8 @@ const app::GameInfo app::kGame = {
     .images = {{"default.xbe", "Urbz"}},     // each recompiled xbe and its exe, for title launches
     // game settings kept in the settings file; the HUD one defaults on (hud.cpp)
     .options = {{"modern_hud", &hud::g_enabled, nullptr}},
-    .load = nullptr,                         // reads more from the settings file's toml::table
-    .save = nullptr,                         // writes more into it
+    .load = &language::Load,                 // reads more from the settings file's toml::table:
+    .save = &language::Save,                 // the European release's `language` (language.cpp)
     .init = nullptr,                         // after the settings load, before the window and boot
     .loaded = nullptr,                       // image in memory, before its entry point runs
     .window = nullptr,                       // the game window is up

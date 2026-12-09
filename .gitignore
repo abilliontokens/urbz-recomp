@@ -40,4 +40,5 @@ __pycache__/
 # Release artifacts: built by release.sh / release.bat, attached to a GitHub
 # release, never committed.
 /Urbz-linux-x64.tar.zst
+/Urbz-EU-linux-x64.tar.zst
 /Urbz.zip

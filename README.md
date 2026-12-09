@@ -1,6 +1,7 @@
 # The Urbz: Sims in the City - Static Recompilation
 
-An unofficial native PC port of the original Xbox release of *The Urbz: Sims in the City* (USA),
+An unofficial native PC port of the original Xbox release of *The Urbz: Sims in the City* (USA, and
+the European release with all of its seven languages - see **The European release** below),
 produced by statically recompiling the game's x86 XBE with the
 [XboxXBERecomp SDK](https://github.com/TGP482/XboxXBERecomp) (vendored in `sdk/`). It builds for
 **Windows** (Direct3D 12 + XAudio2) and for **Linux** (Vulkan + SDL3), from the same recompiled
@@ -11,7 +12,9 @@ host-side glue only. You must supply your own legally acquired copy of the disc.
 
 ## Run it on Windows
 
-You supply the game: the USA Xbox release, as a disc image or as the files from one.
+You supply the game: the USA Xbox release, as a disc image or as the files from one. For the
+European disc take the `-EU` download instead (`Urbz-EU.zip`, `Urbz-EU-linux-x64.tar.zst`) where a
+release offers one, or build it from source; everything else below is the same.
 
 1. Download `Urbz.zip` from [Releases](https://github.com/abilliontokens/urbz-recomp/releases/latest)
    and unzip it anywhere.
@@ -80,8 +83,31 @@ and `XBE_NO_STATE_DIRTY=1` compares all of it on every draw instead of the marke
 for testing.
 
 If it says the game is missing, the `assets` folder has no image or extracted `default.xbe` in it.
-The exe only runs the XBE it was recompiled from - SHA-1 `5712b6a3...`, USA retail; any other build
-is offered as a warning you have to confirm, and will not run properly if you take it.
+The exe only runs the XBE it was recompiled from - SHA-1 `5712b6a3...` for the USA build,
+`ef9f7455...` for the European one; any other build (the other region's disc included) is offered as
+a warning you have to confirm, and will not run properly if you take it.
+
+## The European release
+
+*The Urbz* (Europe) (En,Fr,De,Es,It,Nl,Sv) is the same game with its text and the EA logo movie in
+seven languages (its intro, attract and ending movies are single PAL versions). Its XBE is a
+separate build, 8 KB larger, so every address the host code touches moved; `src/game/region.h` holds
+both releases' addresses, each European one found from what the USA code does and checked
+independently, and `config/game-eu.toml` is its recompiler config. `CMakeLists.txt` tells the two
+discs apart by the SHA-1 of `assets/default.xbe` and builds the matching one (`-DURBZ_REGION=USA` or
+`EU` forces it); an executable runs one release, not both.
+
+The game asks for its language itself, on a screen before the EA logo, at every start. The F1 panel
+(and `language` in `settings.toml`: `ask`, `en`, `fr`, `de`, `es`, `it`, `nl` or `sv`) can answer
+that screen for you; the default, `ask`, leaves it to you. The choice shows from the next start,
+because the game loads its text only when the language is picked. The European engine ticks in 50ths
+of a second where the USA one ticks in 60ths; the frame step hook turns both into real time, so the
+European game runs at the same speed as the USA one at any frame rate instead of 1.2x fast at 60
+fps. It still plays its PAL movies (`*_pal.xmv`). They are 640x480 where the USA ones are 640x448,
+but the game draws them through a scissor rectangle of rows 16 to 463, the rows the host presents,
+so nothing it shows is cut (captured on the intro; the attract movie covers the same rows). Only the
+EA logo is drawn over all 480 rows, and the 16 rows left out at the top and the bottom hold nothing
+but its background, as on the USA disc.
 
 ## Controls
 
@@ -134,19 +160,22 @@ and the mouse and the game sees neither.
 | Field | Value |
 | --- | --- |
 | Title ID | `0x45410060` (EA, serial 96) |
-| Region | North America |
-| XBE | `default.xbe`, 3,035,136 bytes, SHA-1 `5712b6a3e2eaaacfcae228cf6154ade499a0033c` |
+| Region | North America (`config/game.toml`); Europe (`config/game-eu.toml`) |
+| XBE | `default.xbe`, 3,035,136 bytes, SHA-1 `5712b6a3e2eaaacfcae228cf6154ade499a0033c` (USA) |
+| XBE (Europe) | `default.xbe`, 3,043,328 bytes, SHA-1 `ef9f7455a0858f73dd7fd50f73d19d8970d9d950`, entry `0x1F2350` |
 | Linked | 2004-10-07 |
 | XDK | 1.0.5849 (XAPILIB, XBOXKRNL, LIBCMT, D3D8, XGRAPHC, DSOUND, XMV) |
 | Kernel imports | 124 ordinals |
 
-The build is pinned to this exact XBE. A different region or revision needs its own analysis pass.
+Each build is pinned to one of these two exact XBEs. Another region or revision needs its own
+analysis pass (its addresses in `src/game/region.h` and its own config).
 
 ## Layout
 
 ```
 assets/        your disc image and/or the files extracted from it (never committed)
-config/        game.toml - the recompiler config written by xbe_symbols, then hand-corrected
+config/        game.toml (USA) and game-eu.toml (Europe) - recompiler configs written by xbe_symbols,
+               then hand-corrected
 docs/          analysis and bring-up notes
 sdk/           XboxXBERecomp SDK checkout (recompiler, runtime, XDK HLE, D3D12 and Vulkan renderers)
 src/common/    host-side code: game_info.cpp defines app::kGame, input_kbm.cpp the keyboard pad
@@ -180,9 +209,10 @@ Linux, and `release.sh` also picks up a cross-built `Urbz.exe` when one is there
    tools\env.bat
    build.bat
    ```
-   `build.bat` configures the `release` preset, builds `xbe_symbols`, writes `config/game.toml`
-   from the XBE and the SDK's XDK 5849 signatures, then recompiles the XBE and builds `Urbz.exe`
-   into `out/build/release`.
+   `build.bat` configures the `release` preset, which tells from `assets/default.xbe` whether this
+   is the USA or the European release, builds `xbe_symbols`, writes that release's config
+   (`config/game.toml` or `config/game-eu.toml`, both already in the repository) only if it is
+   missing, then recompiles the XBE and builds `Urbz.exe` into `out/build/release`.
 
    Linux (clang, cmake, ninja, the Vulkan headers and loader, glslang, zlib):
    ```
@@ -208,7 +238,11 @@ Linux, and `release.sh` also picks up a cross-built `Urbz.exe` when one is there
 
 - Never edit anything in `generated/`; it is rewritten on every recompile.
 - Behaviour changes go in `src/game/` as `X86_FUNC(sub_XXXXXXXX)` overrides (call
-  `__imp__sub_XXXXXXXX` for the original) or as `[[hook]]` entries in `config/game.toml`.
+  `__imp__sub_XXXXXXXX` for the original) or as `[[hook]]` entries in `config/game.toml`. A function
+  or global the host uses gets both releases' addresses in `src/game/region.h` and is named through
+  it (`X86_FUNC(URBZ_FN_...)`, `URBZ_ORIGINAL(...)`, `region::k...`), never by a bare address: a USA
+  address is either some other function's entry in the European image, and a hook on it would
+  replace that function without any error, or the middle of one, and the hook would never run.
 - Analysis mistakes are corrected in `config/game.toml` with `[[function]]`, `[[switch]]` and
   `[xbe] data_ranges`.
 - `python sdk/tools/symbols/xbe2pe.py config/game.toml game.exe` writes a flat PE with the

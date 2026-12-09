@@ -1,5 +1,6 @@
 // The modern HUD's two halves that only make sense for this image: reading what the game's own HUD
-// shows out of guest memory, and keeping the game from drawing the parts the host replaces.
+// shows out of guest memory, and keeping the game from drawing the parts the host replaces. The
+// addresses in these comments are the USA image's; region.h has both releases'.
 //
 // Values. The HUD's cache object ("HUDData", 0x978 bytes) is *[0x35A740]. The game deletes it on
 // Create-an-Urb, quit-to-menu and HUD_transition (sub_AC080, sub_AC270, sub_992E0, sub_992A0) and
@@ -34,6 +35,7 @@
 #include "common/hud.h"
 #include "cpu/x86_ops.h"
 #include "core/log.h"
+#include "game/region.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
 
@@ -67,7 +69,7 @@ uint8_t R8(uint32_t va) { return *static_cast<const uint8_t*>(kernel::HostPtr(va
 
 float Percent(uint32_t va) { return std::clamp(float(R8(va)) / 100.0f, 0.0f, 1.0f); }
 
-constexpr uint32_t kHudDataPtr = 0x35A740u;
+constexpr uint32_t kHudDataPtr = region::kHudDataPtr;  // USA 0x35A740
 constexpr uint32_t kHudDataSize = 0x978u;
 
 // HUDData as the game holds it right now, or 0 when there is none
@@ -103,7 +105,7 @@ namespace hud {
 bool Read(State& out) {
     const uint32_t h = LiveHudData();
     if (!h || !HudUp(h)) return false;  // no city yet, or the game's own HUD is not up
-    LOG_FIRST(3, "hud: read, HUDData %08X, globals %08X", h, kernel::R32(0x2EDF60u));
+    LOG_FIRST(3, "hud: read, HUDData %08X, globals %08X", h, kernel::R32(region::kLotGlobals));
     const uint32_t p = R8(h + 0xF9u) & 1u;
     const uint32_t m = h + 0xA8u + 6u * p;
     out.bladder = Percent(m + 0);
@@ -138,7 +140,7 @@ bool Read(State& out) {
     out.progress = next > base ? std::clamp(float(cur - base) / float(next - base), 0.0f, 1.0f) : 0.0f;
     out.rep = std::clamp(int(cur), 0, 9999);
 
-    const uint32_t g = kernel::R32(0x2EDF60u);
+    const uint32_t g = kernel::R32(region::kLotGlobals);
     if (GuestPtr(g, 0x20)) {
         out.hour = std::clamp(int(int16_t(kernel::R16(g + 0x14u))), 0, 23);
         out.minute = std::clamp(int(int16_t(kernel::R16(g + 0x1Eu))), 0, 59);
@@ -159,19 +161,19 @@ bool Read(State& out) {
 
 }  // namespace hud
 
-X86_FUNC(__imp__sub_00229760);
-X86_FUNC(__imp__sub_00142430);
-X86_FUNC(__imp__sub_001416C0);
+X86_FUNC(URBZ_ORIGINAL(URBZ_FN_APT_WALK));
+X86_FUNC(URBZ_ORIGINAL(URBZ_FN_MOTIVE_REFRESH));
+X86_FUNC(URBZ_ORIGINAL(URBZ_FN_HUD_GETTER));
 
 // sub_001416C0(this = HUDData in ecx, name): the movie's variable getter, and the one place that
 // says which HUDData the movie is reading from.
-X86_FUNC(sub_001416C0) {
+X86_FUNC(URBZ_FN_HUD_GETTER) {
     const uint32_t object = ctx.ecx;
     if (GuestPtr(object, kHudDataSize) && g_hud_data.load(std::memory_order_relaxed) != object) {
         g_hud_data.store(object, std::memory_order_relaxed);
         LOGI("hud: hud object %08X (global holds %08X)", object, kernel::R32(kHudDataPtr));
     }
-    __imp__sub_001416C0(ctx, base);
+    URBZ_ORIGINAL(URBZ_FN_HUD_GETTER)(ctx, base);
 }
 
 namespace {
@@ -210,7 +212,7 @@ void RefreshMotives(X86Context& ctx, uint8_t* base) {
         kernel::W32(ctx.esp + 0x0u, 0);  // return address, the body does not use it
         kernel::W32(ctx.esp + 0x4u, object);
         kernel::W32(ctx.esp + 0x8u, player);
-        __imp__sub_00142430(ctx, base);
+        URBZ_ORIGINAL(URBZ_FN_MOTIVE_REFRESH)(ctx, base);
     }
     ctx.esp = esp;
     ctx.eax = eax;
@@ -398,7 +400,7 @@ void NoteHud(const HudMovie& now, int hidden) {
 
 // The Apt display-list walk: once a frame from sub_1F6100 for the root's list, and again for every
 // clip's children through sub_2153B0, so only the outermost call does anything here.
-X86_FUNC(sub_00229760) {
+X86_FUNC(URBZ_FN_APT_WALK) {
     LOG_FIRST(2, "hud: display list walk hook reached");
     // Each half can be switched off for a run, the way the frame-rate wrappers can, so a defect
     // can be bisected against stock behaviour without a rebuild: URBZ_NO_HUDHIDE leaves the
@@ -414,7 +416,7 @@ X86_FUNC(sub_00229760) {
     static thread_local int depth = 0;
     if (depth > 0 || !hud::g_enabled) {
         ++depth;
-        __imp__sub_00229760(ctx, base);
+        URBZ_ORIGINAL(URBZ_FN_APT_WALK)(ctx, base);
         --depth;
         return;
     }
@@ -425,7 +427,7 @@ X86_FUNC(sub_00229760) {
     }
     if (!no_refresh) RefreshMotives(ctx, base);
     ++depth;
-    __imp__sub_00229760(ctx, base);
+    URBZ_ORIGINAL(URBZ_FN_APT_WALK)(ctx, base);
     --depth;
     hidden.Restore();
 }

@@ -1,4 +1,6 @@
 // The console cheats, entered the game's own way (common/cheats.h, offered in the F1 panel).
+// Addresses here are the USA image's; region.h holds both releases' (the code table, the rows and
+// the flow numbers are the same in the European image).
 //
 // Recogniser. sub_000126A0 runs at the top of the per-frame update sub_00011E00 whenever the active
 // pad has a fresh press. It keeps the last six single-button presses (each within a second of the
@@ -40,6 +42,7 @@
 #include "common/cheats.h"
 #include "core/log.h"
 #include "cpu/x86_ops.h"
+#include "game/region.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -64,12 +67,12 @@ bool GuestPtr(uint32_t va, uint32_t size) {
 
 // The options object the code table and the mask live in. [+0x284] is the developer switch
 // enable_all_player_cheats (registered by sub_00025290), which turns every code on for the getter.
-constexpr uint32_t kOptions = 0x35A868u;
+constexpr uint32_t kOptions = region::kOptions;  // USA 0x35A868
 constexpr uint32_t kMask = kOptions + 0xAEu;
 constexpr uint32_t kAllCheats = kOptions + 0x284u;
 
 // sub_0004A280: the options object in eax, the table row in ecx
-constexpr uint32_t kEnterCode = 0x4A280u;
+constexpr uint32_t kEnterCode = region::kEnterCheatCode;
 constexpr hle::Map kEnterAbi = hle::Make({hle::eax, hle::ecx});
 
 // The front end's flow. The movies write flowGoto; sub_0012C140 turns the target into a number at
@@ -77,13 +80,13 @@ constexpr hle::Map kEnterAbi = hle::Make({hle::eax, hle::ecx});
 // once it has switched. The flow object hangs off the 'SIMS' system at +0x88 (sub_000AA260); the
 // systems are the vector at *[0x2EDD18] (begin, end, capacity: sub_00011300), each tagged with its
 // FourCC at +0x18 (sub_00011180).
-constexpr uint32_t kSystems = 0x2EDD18u;
+constexpr uint32_t kSystems = region::kSystems;  // USA 0x2EDD18
 constexpr uint32_t kSimsTag = 0x53494D53u;
 constexpr uint32_t kFlowIngame = 4;  // "ingame" and every "HUD_*" target
 constexpr uint32_t kFlowCredits = 19;
 
 // the loaded lot's SimAntics globals: built with the lot (sub_000BE4C0), zeroed with it (sub_000BE6C0)
-constexpr uint32_t kLotGlobals = 0x2EDF60u;
+constexpr uint32_t kLotGlobals = region::kLotGlobals;  // USA 0x2EDF60
 
 bool Flow(uint32_t& request, uint32_t& current) {
     const uint32_t list = kernel::R32(kSystems);
@@ -228,12 +231,12 @@ void Pad(int port, input::Pad& pad) {
 
 }  // namespace cheats
 
-X86_FUNC(__imp__sub_00011E00);
+X86_FUNC(URBZ_ORIGINAL(URBZ_FN_APP_FRAME));
 
 // sub_00011E00: the application's per-frame update (vtable 0x2BD0F0), whose first act is the
 // game's own cheat-code recogniser; pending codes are entered just ahead of it
-X86_FUNC(sub_00011E00) {
+X86_FUNC(URBZ_FN_APP_FRAME) {
     LOG_FIRST(1, "cheats: frame hook reached");
     if (g_toggle.load(std::memory_order_relaxed)) EnterPending(ctx);
-    __imp__sub_00011E00(ctx, base);
+    URBZ_ORIGINAL(URBZ_FN_APP_FRAME)(ctx, base);
 }

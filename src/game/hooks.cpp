@@ -1,4 +1,7 @@
 // Hooks for default.xbe. A strong definition replaces the recompiled function at that address.
+//
+// The addresses in these comments are the USA image's; region.h maps every one the code uses to the
+// European image, and the hooks name their functions through it (URBZ_FN_*, URBZ_ORIGINAL).
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -10,6 +13,7 @@
 #include <vector>
 
 #include "cpu/x86_ops.h"
+#include "game/region.h"
 #include "xdk/hle.h"
 
 // the frame step the engine is working with, seconds, published by sub_0018E360 below
@@ -61,23 +65,28 @@ HLE_STDCALL(D3DDevice_InsertCallback, 3) {
 // real seconds at any frame rate - 60, 144, 240 or uncapped - and the engine's own 0.25 s ceiling
 // (15 ticks of 1/60 s) is kept, so a long stall still cannot advance the world in one jump.
 //
+// The European image ticks in 1/50 s instead ([0x2F190C] = 0.02, written once by its clock init), so
+// stock it ran 1.2x fast at 60 fps and its ceiling is 15 * 0.02 = 0.3 s; the same host step makes it
+// real time as well, with that ceiling (region::kFrameStepCeilingTicks).
+//
 // Nothing else depends on the unit: [0x2E2A7C] (the tick count) has one other reader,
 // sub_001A7F80 at 0x1A7FAE, which forwards it only on the smoothing path the game never enables
 // (clock+5 is cleared at 0x18E0E2 and again at 0x1B02EE), and the render thread's type 4 handler
 // sub_001D44D0 discards that field anyway; the running total [0x358898] is copied to [0x3588BC]
 // by the two pad polls and never read again.
-X86_FUNC(__imp__sub_0018E360);
-X86_FUNC(sub_0018E360) {
-    if (HookOff("URBZ_NO_STEP")) { __imp__sub_0018E360(ctx, base); return; }
+X86_FUNC(URBZ_ORIGINAL(URBZ_FN_FRAME_STEP));
+X86_FUNC(URBZ_FN_FRAME_STEP) {
+    if (HookOff("URBZ_NO_STEP")) { URBZ_ORIGINAL(URBZ_FN_FRAME_STEP)(ctx, base); return; }
     constexpr double kTick = 0.001;  // seconds per tick, 1/60 before this
-    constexpr int kMaxTicks = 250;   // 0.25 s, the engine's own ceiling of 15 ticks of 1/60 s
+    // the engine's own ceiling of 15 ticks: 0.25 s at the USA build's 1/60, 0.3 s at the European 1/50
+    constexpr int kMaxTicks = region::kFrameStepCeilingTicks;
     const float elapsed = X86_MEMF32(ctx.esp + 0x4u);
     // not (elapsed > 0): a NaN or a negative reading takes the smallest step, as the clamp did
     const double dt = elapsed > 0.0f ? std::min(double(elapsed), kMaxTicks * kTick) : kTick;
     const int ticks = std::clamp(int(dt / kTick + 0.5), 1, kMaxTicks);
-    X86_MEMF32(0x2F024Cu) = float(dt / ticks);  // ticks * this == the time that really passed
-    X86_MEM32(0x2E2A7Cu) = uint32_t(ticks);
-    X86_MEM32(0x358898u) = X86_MEM32(0x358898u) + uint32_t(ticks);
+    X86_MEMF32(region::kTickSeconds) = float(dt / ticks);  // ticks * this == the time that really passed
+    X86_MEM32(region::kTickCount) = uint32_t(ticks);
+    X86_MEM32(region::kTickTotal) = X86_MEM32(region::kTickTotal) + uint32_t(ticks);
     ctx.eax = uint32_t(ticks);
     g_dt.store(dt, std::memory_order_relaxed);
     ctx.esp += 8;  // ret 4
@@ -93,29 +102,29 @@ X86_FUNC(sub_0018E360) {
 // constant at [0x2E5DE8] = 0.1 per call. Both are per-frame rates meant for 60 fps, so the host
 // scales them to the frame that really passed for the duration of the call and puts them back:
 // zoom now moves at the same speed per second at 60, 144 or 240 fps.
-X86_FUNC(__imp__sub_0001FC20);
+X86_FUNC(URBZ_ORIGINAL(URBZ_FN_CAMERA_ZOOM));
 
 // a rate that is not a plausible positive zoom speed, or a scale from a frame that was not a
 // frame time: the original's own per-frame value is the right answer for both
 bool rate_invalid(float rate, float scale) {
     return !(rate > 0.0f) || rate > 100.0f || !(scale > 0.0f) || scale > 16.0f;
 }
-X86_FUNC(sub_0001FC20) {
-    if (HookOff("URBZ_NO_ZOOM")) { __imp__sub_0001FC20(ctx, base); return; }
+X86_FUNC(URBZ_FN_CAMERA_ZOOM) {
+    if (HookOff("URBZ_NO_ZOOM")) { URBZ_ORIGINAL(URBZ_FN_CAMERA_ZOOM)(ctx, base); return; }
     const float scale = float(g_dt.load(std::memory_order_relaxed) * 60.0);
     const uint32_t params = X86_MEM32(ctx.eax + 0x8u);
     // [cam+8] is only a valid params block on the paths where the original reads the rate out of
     // it, so a null one or an implausible rate has to mean "run the original untouched", not a
     // write into low guest memory or over whatever lives at that offset.
     if (params < 0x10000u || rate_invalid(X86_MEMF32(params + 0x54u), scale)) {
-        __imp__sub_0001FC20(ctx, base);
+        URBZ_ORIGINAL(URBZ_FN_CAMERA_ZOOM)(ctx, base);
         return;
     }
     const float rate = X86_MEMF32(params + 0x54u);
     // only the rate: the out-of-bounds dolly at 0x1FE42 multiplies [0x2E5DE8] by the zoom delta
     // this scaling already produced, so scaling it too would make that move scale squared
     X86_MEMF32(params + 0x54u) = rate * scale;
-    __imp__sub_0001FC20(ctx, base);
+    URBZ_ORIGINAL(URBZ_FN_CAMERA_ZOOM)(ctx, base);
     X86_MEMF32(params + 0x54u) = rate;
 }
 
@@ -129,14 +138,14 @@ X86_FUNC(sub_0001FC20) {
 // call rate, which is 2 per frame - 2/(120 * frame dt) - so the original logic runs on every
 // call, bits and all, at console timing. (An earlier version of this wrapper smoothed the gaps
 // between all 8 calls a frame, which clustered back-to-back and made it 4-6x too slow instead.)
-X86_FUNC(__imp__sub_0018D6D0);
-X86_FUNC(sub_0018D6D0) {
-    if (HookOff("URBZ_NO_REPEAT")) { __imp__sub_0018D6D0(ctx, base); return; }
+X86_FUNC(URBZ_ORIGINAL(URBZ_FN_PAD_REPEAT));
+X86_FUNC(URBZ_FN_PAD_REPEAT) {
+    if (HookOff("URBZ_NO_REPEAT")) { URBZ_ORIGINAL(URBZ_FN_PAD_REPEAT)(ctx, base); return; }
     const double calls_per_tick = 1.0 / (60.0 * g_dt.load(std::memory_order_relaxed));
     const uint32_t pad = ctx.eax;
     X86_MEM8(pad + 0x1D8u) = uint8_t(std::clamp(int(10.0 * calls_per_tick + 0.5), 1, 255));
     X86_MEM8(pad + 0x1D9u) = uint8_t(std::clamp(int(3.0 * calls_per_tick + 0.5), 1, 255));
-    __imp__sub_0018D6D0(ctx, base);
+    URBZ_ORIGINAL(URBZ_FN_PAD_REPEAT)(ctx, base);
 }
 
 // The menu held-repeat throttle, sub_0001D530(pad, direction), gated from the UI router
@@ -157,16 +166,16 @@ X86_FUNC(sub_0018D6D0) {
 // in the image is this function - pinned to exactly 1/60 for that call and restored after. The
 // guest logic then sees precisely what it saw on the console, at any frame rate. Skipped calls
 // return 0 ("do not post") and pop the function's two stack arguments (ret 8).
-X86_FUNC(__imp__sub_0001D530);
-X86_FUNC(sub_0001D530) {
-    if (HookOff("URBZ_NO_UIGATE")) { __imp__sub_0001D530(ctx, base); return; }
+X86_FUNC(URBZ_ORIGINAL(URBZ_FN_MENU_REPEAT_GATE));
+X86_FUNC(URBZ_FN_MENU_REPEAT_GATE) {
+    if (HookOff("URBZ_NO_UIGATE")) { URBZ_ORIGINAL(URBZ_FN_MENU_REPEAT_GATE)(ctx, base); return; }
     constexpr double kConsole = 1.0 / 60.0;
     const double dt = g_dt.load(std::memory_order_relaxed);
     // at or below the console's rate there is nothing to throttle: running the original on every
     // call with its own delta is exactly what the console did, and pinning the delta there would
     // advance its timer slower than real time
     if (dt >= kConsole) {
-        __imp__sub_0001D530(ctx, base);
+        URBZ_ORIGINAL(URBZ_FN_MENU_REPEAT_GATE)(ctx, base);
         return;
     }
     static double pending[16] = {};  // one accumulator per (pad, direction)
@@ -178,10 +187,10 @@ X86_FUNC(sub_0001D530) {
         return;
     }
     pending[key] -= kConsole;
-    const float delta = X86_MEMF32(0x358494u);
-    X86_MEMF32(0x358494u) = float(kConsole);
-    __imp__sub_0001D530(ctx, base);
-    X86_MEMF32(0x358494u) = delta;
+    const float delta = X86_MEMF32(region::kMenuDelta);
+    X86_MEMF32(region::kMenuDelta) = float(kConsole);
+    URBZ_ORIGINAL(URBZ_FN_MENU_REPEAT_GATE)(ctx, base);
+    X86_MEMF32(region::kMenuDelta) = delta;
 }
 
 // The idle auto-return, sub_0001F0E0(camera in ESI, one stack dword at [esp+4], ret 4). After two
@@ -191,16 +200,16 @@ X86_FUNC(sub_0001D530) {
 // 0x1F2B4), so the acceleration - not the velocity - was tied to the frame rate: the camera snapped
 // back 2.4x harder at 144 fps. The same scaling is applied to the dead auto-yaw twin at [0x2E4D98]
 // so it cannot come back wrong if its gate byte (byte_2E4D90) is ever set.
-X86_FUNC(__imp__sub_0001F0E0);
-X86_FUNC(sub_0001F0E0) {
-    if (HookOff("URBZ_NO_IDLECAM")) { __imp__sub_0001F0E0(ctx, base); return; }
+X86_FUNC(URBZ_ORIGINAL(URBZ_FN_CAMERA_IDLE));
+X86_FUNC(URBZ_FN_CAMERA_IDLE) {
+    if (HookOff("URBZ_NO_IDLECAM")) { URBZ_ORIGINAL(URBZ_FN_CAMERA_IDLE)(ctx, base); return; }
     const float scale = float(g_dt.load(std::memory_order_relaxed) * 60.0);
-    const float zoom = X86_MEMF32(0x2E4D9Cu), yaw = X86_MEMF32(0x2E4D98u);
-    X86_MEMF32(0x2E4D9Cu) = zoom * scale;
-    X86_MEMF32(0x2E4D98u) = yaw * scale;
-    __imp__sub_0001F0E0(ctx, base);  // pops its own argument
-    X86_MEMF32(0x2E4D9Cu) = zoom;
-    X86_MEMF32(0x2E4D98u) = yaw;
+    const float zoom = X86_MEMF32(region::kIdleZoomAccel), yaw = X86_MEMF32(region::kIdleYawAccel);
+    X86_MEMF32(region::kIdleZoomAccel) = zoom * scale;
+    X86_MEMF32(region::kIdleYawAccel) = yaw * scale;
+    URBZ_ORIGINAL(URBZ_FN_CAMERA_IDLE)(ctx, base);  // pops its own argument
+    X86_MEMF32(region::kIdleZoomAccel) = zoom;
+    X86_MEMF32(region::kIdleYawAccel) = yaw;
 }
 
 // The script-binding executor, sub_00173300(group entry on the stack, ret 4), pumped for every
@@ -216,9 +225,9 @@ X86_FUNC(sub_0001F0E0) {
 // handlers named in XBE_BIND_SCALE (comma-separated guest addresses of the `vtable+0x30` target),
 // which is also how a handler is identified in the first place: XBE_BIND_LOG=1 reports each
 // distinct handler the executor dispatches to, once, with its group and vtable.
-X86_FUNC(__imp__sub_00173300);
-X86_FUNC(sub_00173300) {
-    if (HookOff("URBZ_NO_BINDINGS")) { __imp__sub_00173300(ctx, base); return; }
+X86_FUNC(URBZ_ORIGINAL(URBZ_FN_BINDING_EXECUTOR));
+X86_FUNC(URBZ_FN_BINDING_EXECUTOR) {
+    if (HookOff("URBZ_NO_BINDINGS")) { URBZ_ORIGINAL(URBZ_FN_BINDING_EXECUTOR)(ctx, base); return; }
     static const std::vector<uint32_t> scaled = [] {
         std::vector<uint32_t> v;
         const char* s = std::getenv("XBE_BIND_SCALE");
@@ -250,14 +259,14 @@ X86_FUNC(sub_00173300) {
     }
     const bool scale_this = fn && std::find(scaled.begin(), scaled.end(), fn) != scaled.end();
     if (!scale_this) {
-        __imp__sub_00173300(ctx, base);  // pops its own argument
+        URBZ_ORIGINAL(URBZ_FN_BINDING_EXECUTOR)(ctx, base);  // pops its own argument
         return;
     }
     const float scale = float(g_dt.load(std::memory_order_relaxed) * 60.0);
     uint32_t hist[4] = {};
     float saved[4][4];
     for (int i = 0; i < 4; i++) {
-        const uint32_t pad = X86_MEM32(0x2F027Cu + uint32_t(i) * 4u);
+        const uint32_t pad = X86_MEM32(region::kPads + uint32_t(i) * 4u);
         hist[i] = pad ? X86_MEM32(pad + 0x200u) : 0;
         if (!hist[i]) continue;
         for (int a = 0; a < 4; a++) {
@@ -265,7 +274,7 @@ X86_FUNC(sub_00173300) {
             X86_MEMF32(hist[i] + 0x28u + uint32_t(a) * 4u) = saved[i][a] * scale;
         }
     }
-    __imp__sub_00173300(ctx, base);
+    URBZ_ORIGINAL(URBZ_FN_BINDING_EXECUTOR)(ctx, base);
     for (int i = 0; i < 4; i++) {
         if (!hist[i]) continue;
         for (int a = 0; a < 4; a++) X86_MEMF32(hist[i] + 0x28u + uint32_t(a) * 4u) = saved[i][a];
@@ -275,14 +284,14 @@ X86_FUNC(sub_00173300) {
 // Shot-mode camera glide, sub_0001F320. It walks the camera position (cam+0x444/0x448/0x44C)
 // toward its target by [0x2E4DA4] = 0.6 per call with no frame-time factor (0x1F426-0x1F469), so
 // a scripted shot settled faster the higher the frame rate. Same treatment as the others.
-X86_FUNC(__imp__sub_0001F320);
-X86_FUNC(sub_0001F320) {
-    if (HookOff("URBZ_NO_SHOTCAM")) { __imp__sub_0001F320(ctx, base); return; }
+X86_FUNC(URBZ_ORIGINAL(URBZ_FN_CAMERA_SHOT));
+X86_FUNC(URBZ_FN_CAMERA_SHOT) {
+    if (HookOff("URBZ_NO_SHOTCAM")) { URBZ_ORIGINAL(URBZ_FN_CAMERA_SHOT)(ctx, base); return; }
     const float scale = float(g_dt.load(std::memory_order_relaxed) * 60.0);
-    const float step = X86_MEMF32(0x2E4DA4u);
-    X86_MEMF32(0x2E4DA4u) = step * scale;
-    __imp__sub_0001F320(ctx, base);
-    X86_MEMF32(0x2E4DA4u) = step;
+    const float step = X86_MEMF32(region::kShotStep);
+    X86_MEMF32(region::kShotStep) = step * scale;
+    URBZ_ORIGINAL(URBZ_FN_CAMERA_SHOT)(ctx, base);
+    X86_MEMF32(region::kShotStep) = step;
 }
 
 // URBZ_UNLOCK_DISTRICTS=1: every city district is offered on the subway, so a district the save has
@@ -317,20 +326,20 @@ X86_FUNC(sub_0001F320) {
 namespace {
 void UnlockDistricts(uint8_t* base) {
     constexpr uint16_t kDistricts = 0x1FF;  // locations 1..9, bits 0..8
-    const uint32_t hood = X86_MEM32(0x2EDF48u);  // the neighborhood, set by sub_BC620
+    const uint32_t hood = X86_MEM32(region::kNeighborhood);  // the neighborhood, set by sub_BC620
     if (!hood) return;
     // its families, the vector GetFamily (sub_CA4C0) walks
     const uint32_t first = X86_MEM32(hood + 0x1B8u), last = X86_MEM32(hood + 0x1BCu);
     if (last < first || last - first > 0x400u || (last - first) % 4u) return;
     for (uint32_t player = 0; player < 2; player++) {
-        const uint32_t id = X86_MEM32(0x35AB10u + 4u * player);  // [0x35AB10] player 1, [0x35AB14] player 2
+        const uint32_t id = X86_MEM32(region::kPlayerIds + 4u * player);  // [0x35AB10] player 1, [0x35AB14] player 2
         if (!id) continue;
         uint32_t flags = 0;
         for (uint32_t it = first; it != last && !flags; it += 4u) {
             const uint32_t family = X86_MEM32(it);
             // the player family class, its id (vfunc +0x40, sub_E8860: [ecx+8]) and its flags object
-            if (family && X86_MEM32(family) == 0x2C5A88u && X86_MEM32(family + 0x8u) == id &&
-                X86_MEM32(family + 0x18FCu) == 0x2C34D0u)
+            if (family && X86_MEM32(family) == region::kPlayerFamilyVtable && X86_MEM32(family + 0x8u) == id &&
+                X86_MEM32(family + 0x18FCu) == region::kFamilyFlagsVtable)
                 flags = family + 0x18FCu;
         }
         if (!flags) {
@@ -357,18 +366,18 @@ void UnlockDistricts(uint8_t* base) {
 // 0x2E1C34 with it (2 = cam_intro_diamond_heights).
 void LogLot(uint8_t* base) {
     static uint32_t last = ~0u;
-    const uint32_t lots = X86_MEM32(0x3586FCu);
+    const uint32_t lots = X86_MEM32(region::kLots);
     if (!lots) return;
     const uint32_t lot = X86_MEM32(lots + 0x24u);
     if (lot == last || lot >= 12u) return;
     last = lot;
-    const uint32_t name = X86_MEM32(0x2E1C34u + 4u * lot);
+    const uint32_t name = X86_MEM32(region::kCamIntroNames + 4u * lot);
     LOGI("districts: in lot %u (%s)", lot + 1, name ? reinterpret_cast<const char*>(base + name) : "?");
 }
 }  // namespace
 
-X86_FUNC(__imp__sub_000988B0);
-X86_FUNC(sub_000988B0) {
+X86_FUNC(URBZ_ORIGINAL(URBZ_FN_PLAY_UPDATE));
+X86_FUNC(URBZ_FN_PLAY_UPDATE) {
     static const bool unlock = [] {
         const char* s = std::getenv("URBZ_UNLOCK_DISTRICTS");
         const bool on = s && s[0] && std::strcmp(s, "0") != 0;
@@ -379,5 +388,5 @@ X86_FUNC(sub_000988B0) {
         UnlockDistricts(base);
         LogLot(base);
     }
-    __imp__sub_000988B0(ctx, base);
+    URBZ_ORIGINAL(URBZ_FN_PLAY_UPDATE)(ctx, base);
 }

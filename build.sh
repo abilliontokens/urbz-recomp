@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Urbz: Sims in the City - native Linux build (Vulkan + SDL3, no Wine).
 # Mirrors build.bat: configure, build xbe_symbols and write config/game.toml
-# on first run, then build the game.
+# (USA) or config/game-eu.toml (European release) on first run, then build the game.
 set -euo pipefail
 
 PRESET="${1:-linux-release}"
@@ -39,12 +39,16 @@ clang++ --version | head -n 1
 # symbols
 echo "[2/3] XDK symbols"
 cmake --preset "${PRESET}" > /dev/null
-if [ -f config/game.toml ]; then
-    echo "      config/game.toml already present"
+# the configure step tells the USA and the European default.xbe apart by SHA-1 (CMakeLists.txt)
+REGION="$(cat "${OUT}/urbz_region.txt" 2>/dev/null || echo USA)"
+if [ "${REGION}" = "EU" ]; then CONFIG="config/game-eu.toml"; else CONFIG="config/game.toml"; fi
+echo "      ${GAME_XBE} is the ${REGION} release"
+if [ -f "${CONFIG}" ]; then
+    echo "      ${CONFIG} already present"
 else
     cmake --build --preset "${PRESET}" --target xbe_symbols > /dev/null
     mkdir -p config
-    "${OUT}/xbe_symbols" "assets/${GAME_XBE}" sdk/xdk --out config/game.toml
+    "${OUT}/xbe_symbols" "assets/${GAME_XBE}" sdk/xdk --out "${CONFIG}"
 fi
 
 # game
@@ -53,6 +57,6 @@ echo "      first build recompiles ${GAME_XBE}, expect a long build ..."
 cmake --build --preset "${PRESET}"
 
 echo
-echo "  The Urbz: Sims in the City built."
+echo "  The Urbz: Sims in the City (${REGION}) built."
 echo "  ${OUT}/${GAME_EXE}"
 echo

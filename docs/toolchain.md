@@ -91,8 +91,8 @@ SDL3, so Wayland (`WAYLAND_DISPLAY=wayland-1`) and Xwayland (`DISPLAY=:0`,
 ./release.sh                  # Urbz-linux-x64.tar.zst
 ```
 
-`build.sh` mirrors `build.bat`: configure, build `xbe_symbols` and write `config/game.toml` on
-first run, then recompile the XBE and build the game. A full build of all 530 targets took 118 s
+`build.sh` mirrors `build.bat`: configure, build `xbe_symbols` and write `config/game.toml` (USA)
+or `config/game-eu.toml` (European release) on first run, then recompile the XBE and build the game. A full build of all 530 targets took 118 s
 here.
 
 `release.sh` relinks with `CMAKE_BUILD_RPATH='$ORIGIN/lib'` and `-Wl,--disable-new-dtags`, then

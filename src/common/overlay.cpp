@@ -20,7 +20,7 @@
 
 #include "app/app.h"
 #if !defined(_WIN32)
-#include "app/platform.h"      // app::HostAspect, app::platform::QueryHdr
+#include "app/platform.h"      // app::platform::QueryHdr
 #include "common/input_kbm.h"  // kbm::NoteWheel
 #endif
 
@@ -214,18 +214,8 @@ float ChosenAspect() {
 }
 #endif
 
-// Hor+ widening is the backend's, not the settings': the D3D12 backend draws its frame target
-// app::AspectWiden() times wider, the Vulkan backend only as wide as app::HostAspect() at the same
-// height, and no wider at all while that is 0 (gpu/vulkan.cpp WidenedGuestWidth). The panel
-// reports what the backend in use really builds.
-float BackendWiden() {
-#if defined(_WIN32)
-    return app::AspectWiden();
-#else
-    float aspect = app::HostAspect();
-    return aspect > 0.0f ? aspect * (kGuestH / kGuestW) : 1.0f;
-#endif
-}
+// The native Linux and Windows renderers share the extra-aspect factor.
+float BackendWiden() { return app::AspectWiden(); }
 
 // the host frame target for a render scale, exactly as the backend builds it: CreateTargetResource
 // in gpu/d3d12.cpp, its Vulkan counterpart in gpu/vulkan.cpp
@@ -281,15 +271,7 @@ void DrawPerf(double fps) {
     float scale = app::RenderScale(uint32_t(kGuestH));
     uint32_t rw = 0, rh = 0;
     FrameTarget(scale, widen, rw, rh);
-#if defined(_WIN32)
     float aspect = app::Widescreen() ? 16.0f / 9.0f * widen : 4.0f / 3.0f;
-#else
-    // what the Vulkan backend presents (gpu/vulkan.cpp BlitFrame): a widened frame at its own
-    // shape, any other at the aspect chosen in the panel, or on auto at the shape the title projects
-    float aspect = app::HostAspect();
-    if (aspect <= 0.0f) aspect = ChosenAspect();
-    if (aspect <= 0.0f) aspect = app::Widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
-#endif
 
     const float col = ImGui::CalcTextSize("render ").x;
     char value[48];

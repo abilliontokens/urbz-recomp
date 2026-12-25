@@ -49,6 +49,8 @@ ldd "$BUILD/$EXE" | awk '/=> \//{print $3}' |
     while read -r so; do cp -L "$so" "$STAGE/lib/"; done
 
 cp README.md "$STAGE/"
+mkdir -p "$STAGE/textures"
+cp textures/texture-map.tsv "$STAGE/textures/"
 [ -f sdk/THIRD_PARTY.txt ] && cp sdk/THIRD_PARTY.txt "$STAGE/"
 cat > "$STAGE/assets/PUT_YOUR_GAME_HERE.txt" <<'EOF'
 Put your own legally acquired copy of The Urbz: Sims in the City (original Xbox,
@@ -74,6 +76,8 @@ if [ -f "$WINEXE" ]; then
     mkdir -p "$WINSTAGE/assets"
     cp "$WINEXE" "$WINSTAGE/"
     cp README.md "$WINSTAGE/"
+    mkdir -p "$WINSTAGE/textures"
+    cp textures/texture-map.tsv "$WINSTAGE/textures/"
     [ -f sdk/THIRD_PARTY.txt ] && cp sdk/THIRD_PARTY.txt "$WINSTAGE/"
     cp "$STAGE/assets/PUT_YOUR_GAME_HERE.txt" "$WINSTAGE/assets/"
     # Imports MSVCP140.dll, VCRUNTIME140.dll and VCRUNTIME140_1.dll: the CRT is

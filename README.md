@@ -83,6 +83,21 @@ If it says the game is missing, the `assets` folder has no image or extracted `d
 The exe only runs the XBE it was recompiled from - SHA-1 `5712b6a3...`, USA retail; any other build
 is offered as a warning you have to confirm, and will not run properly if you take it.
 
+## HD texture packs
+
+Put replacement PNGs in a folder of any name beside the executable, and keep
+each original texture's filename:
+
+    textures/texture-map.tsv
+    textures/My Pack/am_cop_boots.png
+
+- 8-bit PNG, up to 4096 pixels a side, same shape as the original.
+- If two packs replace the same texture, the first pack in alphabetical order wins.
+- An empty `disabled.txt` in a pack folder turns that pack off.
+- Restart the game after changing a pack.
+
+`texture-map.tsv` holds only hashes and texture names. No textures are included.
+
 ## Controls
 
 The game itself only ever reads an Xbox pad, so keyboard and mouse are translated into one on port 0
